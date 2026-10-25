@@ -43,10 +43,10 @@ Command-line options:
 See [`config/DNSMZConfig.json.example`](config/DNSMZConfig.json.example). Field reference:
 
 - `bindIP` / `serverPort`: local listen address and port. `::` serves IPv4 and IPv6 clients on one socket. An IPv6 answer leaves from the address the query was sent to, so queries redirected (REDIRECT) to the port are answered correctly on an interface with several IPv6 prefixes
-- `zoneList`: routing rule groups, matched in ascending `priority` order. A zone's answer is released only after every zone of a lower `priority` value has been decided. Zones with the same `priority` form one level: the first of them to match wins; if several already match when the level's turn comes, the one written first in the file wins. An answer that carries no judgeable address (NODATA, NXDOMAIN, SERVFAIL, types without addresses) counts as a match, at a level as everywhere else. Give zones the same `priority` only if their address lists do not overlap
+- `zoneList`: routing rule groups, matched in ascending `priority` order. A zone's answer is released only after the answers of all zones with a lower `priority` value have been judged not to belong to them. Zones with the same `priority` form one level: the first of them to match wins; if several already match when the level's turn comes, the one written first in the file wins. An answer that carries no judgeable address (NODATA, NXDOMAIN, SERVFAIL, types without addresses) counts as a match, at a level as everywhere else. Give zones the same `priority` only if their address lists do not overlap
   - `dnsIP` / `dnsPort`: the upstream DNS used by this zone, IPv4 or IPv6 (or use `resolvFile` to point at a `resolv.conf`-style file that is auto-watched for changes)
   - `ipList`: list of IP-range rule files that must match for this zone to hit; `inverseIPList` inverts the match, `deny` rejects on match. `family` (`4` or `6`, required) says which family the file holds; an address of the other family in it is an error. One address or CIDR per line; `#` starts a comment and whitespace is ignored; anything else is an error. A zone takes part in A / AAAA queries only if it has a list of that family, and judges the SVCB / HTTPS hints of those families only; zones not taking part are not asked
-  - When no zone's answer matches, the first zone's answer is returned (the first zone is always asked); if the first zone failed, nothing is returned
+  - Only an answer judged not to belong to the zone lets the query move on. A zone whose upstream fails (unavailable, send error, ICMP error, an answer that cannot be parsed) holds the zones after it, as a lost answer does; only a match of a same-level zone still wins. When every zone's answer is judged not to belong, the first zone's answer is returned (the first zone is always asked)
   - `denyNXDomain`: optional, default `false`. Set it only for an upstream that blocks domains by answering `NXDOMAIN`, so that answer falls through to the next zone instead of being returned as-is
   - `dropIPv4` / `dropIPv6`: optional, default `false`, for a zone whose exit lacks that family. When this zone's answer wins: A / AAAA answers come back empty, SVCB / HTTPS lose only `ipv4hint` / `ipv6hint` (ALPN stays)
 
@@ -142,10 +142,10 @@ make
 参见 [`config/DNSMZConfig.json.example`](config/DNSMZConfig.json.example)，字段说明：
 
 - `bindIP` / `serverPort`：本地监听地址和端口。填 `::` 时一个 socket 同时服务 IPv4 和 IPv6 客户端。IPv6 应答从查询发到的那个地址发出，接口有多个 IPv6 前缀时，REDIRECT 到这个端口的查询也能正确应答
-- `zoneList`：按 `priority` 从小到大依次匹配的分流规则组。`priority` 更小的 Zone 都判定完，才放行后面的应答。`priority` 相同的 Zone 是同一级：其中谁先命中给谁；轮到这一级时已有几个命中，取文件里写在前面的。不带可判定地址的应答（NODATA、NXDOMAIN、SERVFAIL、不携带地址的类型）照样算命中，同级内也一样。只有 IP 列表互不重叠的 Zone 才设相同的 `priority`
+- `zoneList`：按 `priority` 从小到大依次匹配的分流规则组。`priority` 更小的 Zone 的应答都判定不属于自己，才放行后面的应答。`priority` 相同的 Zone 是同一级：其中谁先命中给谁；轮到这一级时已有几个命中，取文件里写在前面的。不带可判定地址的应答（NODATA、NXDOMAIN、SERVFAIL、不携带地址的类型）照样算命中，同级内也一样。只有 IP 列表互不重叠的 Zone 才设相同的 `priority`
   - `dnsIP` / `dnsPort`：该 Zone 使用的上游 DNS，IPv4 或 IPv6 均可（也可用 `resolvFile` 指向一个 `resolv.conf` 风格文件，自动监听变化）
   - `ipList`：命中该 Zone 需要满足的 IP 段规则文件列表，`inverseIPList` 表示反选，`deny` 表示命中即拒绝。`family`（`4` 或 `6`，必填）声明文件里是哪一族地址，混入另一族即报错。文件每行一个地址或网段，`#` 起为注释，空白忽略，其他内容即报错。Zone 有某一族的列表才参与该族的 A / AAAA 查询，SVCB / HTTPS 也只判它有列表的那一族的 hint；不参与的 Zone 不发查询
-  - 所有 Zone 的应答都不匹配时，返回第一个 Zone 的应答（第一个 Zone 总会查询）；它出错则不返回
+  - 只有判定不属于本 Zone 的应答才让位。上游出错（不可用、发送失败、ICMP 报错、应答解析不了）的 Zone 和应答没回来一样挡住后面的 Zone，只有同级 Zone 的命中仍可胜出。所有 Zone 的应答都判定不属于自己时，返回第一个 Zone 的应答（第一个 Zone 总会查询）
   - `denyNXDomain`：可选，默认 `false`。仅在上游用 `NXDOMAIN` 屏蔽域名时开启，使该应答顺延到下一个 Zone，而不是如实返回
   - `dropIPv4` / `dropIPv6`：可选，默认 `false`，用于出口缺这一族的 Zone。本 Zone 的应答胜出时：A / AAAA 应答清空，SVCB / HTTPS 只去掉 `ipv4hint` / `ipv6hint`（ALPN 保留）
 

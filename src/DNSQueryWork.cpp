@@ -209,14 +209,10 @@ void DNSQureyWork::DNSQueryResult(unsigned int nIndex, unsigned short nID, unsig
 		// 按优先级取用即可
 		iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[nIndex]->m_eState = DNSQueryResultItem::ENUM_STATE_MATCH;
 	}
-	else if (bIsParseOK == false)
+	else if (bIsParseOK == false || Rfc1035::IsIPBearingType(uQType) == false)
 	{
-		// 没看懂的应答不能升格成匹配，但仍可作兜底
-		iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[nIndex]->m_eState = DNSQueryResultItem::ENUM_STATE_NOT_MATCH;
-	}
-	else if (Rfc1035::IsIPBearingType(uQType) == false)
-	{
-		iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[nIndex]->m_eState = DNSQueryResultItem::ENUM_STATE_NOT_MATCH;
+		// 没看懂的应答判不出归属，和出错一样，不能让位
+		iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[nIndex]->m_eState = DNSQueryResultItem::ENUM_STATE_ERROR;
 	}
 	else
 	{
@@ -266,8 +262,8 @@ void DNSQureyWork::DNSQueryResult(unsigned int nIndex, unsigned short nID, unsig
 
 	iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[nIndex]->m_sDNSData = sDNSData;
 	
-	// 按级放行：前面的级都判定完，本级才能放行。同级组内谁先命中给谁；
-	// 组刚轮到时已有几个命中在等，按书写顺序取第一个
+	// 按级放行：前面的级都确定不是自己的，本级才能放行。同级组内谁先命中给谁；
+	// 组刚轮到时已有几个命中在等，按书写顺序取第一个。出错不是否定，和没回来的一样挡着
 	for (i = iterDNSQureyWorkItem->second->m_nMaxDoneIndex; i < iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems.size(); i = nGroupEnd)
 	{
 		unsigned int j = 0;
@@ -286,13 +282,14 @@ void DNSQureyWork::DNSQueryResult(unsigned int nIndex, unsigned short nID, unsig
 				Finish(nID);
 				return;
 			}
-			if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[j]->m_eState == DNSQueryResultItem::ENUM_STATE_WAIT)
+			if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[j]->m_eState == DNSQueryResultItem::ENUM_STATE_WAIT ||
+				iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[j]->m_eState == DNSQueryResultItem::ENUM_STATE_ERROR)
 				bIsWait = true;
 		}
 
 		if (bIsWait)
 		{
-			// 本级还未就绪，先不管
+			// 本级还未判定完，先不管
 			iterDNSQureyWorkItem->second->m_nMaxDoneIndex = i;
 			break;
 		}
@@ -300,9 +297,8 @@ void DNSQureyWork::DNSQueryResult(unsigned int nIndex, unsigned short nID, unsig
 
 	if (i == iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems.size())
 	{
-		// 都不符合，给第一个 zone 的（它出错就不给）
-		if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[0]->m_eState == DNSQueryResultItem::ENUM_STATE_NOT_MATCH)
-			SendResult(0, uReqType, iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[0]->m_sDNSData);
+		// 都确定不是自己的，给第一个 zone 的
+		SendResult(0, uReqType, iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[0]->m_sDNSData);
 		Finish(nID);
 	}
 }
