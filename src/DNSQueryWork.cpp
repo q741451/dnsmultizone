@@ -179,6 +179,7 @@ void DNSQureyWork::DNSQueryResult(unsigned int nIndex, unsigned short nID, unsig
 	unsigned int i = 0;
 	unsigned int nMatchCount = 0;
 	unsigned int nJudgedCount = 0;
+	unsigned int nGroupEnd = 0;
 	unsigned short uReqType = 0;
 	bool bIsSVCB = false;
 	bool bUseV4 = false;
@@ -265,21 +266,35 @@ void DNSQureyWork::DNSQueryResult(unsigned int nIndex, unsigned short nID, unsig
 
 	iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[nIndex]->m_sDNSData = sDNSData;
 	
-	for (i = iterDNSQureyWorkItem->second->m_nMaxDoneIndex; i < iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems.size(); i++)
+	// 按级放行：前面的级都判定完，本级才能放行。同级组内谁先命中给谁；
+	// 组刚轮到时已有几个命中在等，按书写顺序取第一个
+	for (i = iterDNSQureyWorkItem->second->m_nMaxDoneIndex; i < iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems.size(); i = nGroupEnd)
 	{
-		if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[i]->m_eState == DNSQueryResultItem::ENUM_STATE_WAIT)
+		unsigned int j = 0;
+		bool bIsWait = false;
+
+		for (nGroupEnd = i + 1; nGroupEnd < iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems.size() &&
+			gConfig.m_vsZoneInfos[nGroupEnd]->m_nPriority == gConfig.m_vsZoneInfos[i]->m_nPriority; nGroupEnd++)
+			;
+
+		for (j = i; j < nGroupEnd; j++)
 		{
-			// 还未就绪，先不管
-			iterDNSQureyWorkItem->second->m_nMaxDoneIndex = i;
-			break;
+			if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[j]->m_eState == DNSQueryResultItem::ENUM_STATE_MATCH)
+			{
+				// 可以了，通知客户
+				SendResult(j, uReqType, iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[j]->m_sDNSData);
+				Finish(nID);
+				return;
+			}
+			if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[j]->m_eState == DNSQueryResultItem::ENUM_STATE_WAIT)
+				bIsWait = true;
 		}
 
-		if (iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[i]->m_eState == DNSQueryResultItem::ENUM_STATE_MATCH)
+		if (bIsWait)
 		{
-			// 可以了，通知客户
-			SendResult(i, uReqType, iterDNSQureyWorkItem->second->m_vsDNSQueryResultItems[i]->m_sDNSData);
-			Finish(nID);
-			return;
+			// 本级还未就绪，先不管
+			iterDNSQureyWorkItem->second->m_nMaxDoneIndex = i;
+			break;
 		}
 	}
 

@@ -241,7 +241,8 @@ bool Config::LoadConfigJson()
 		m_vsZoneInfos.push_back(spZoneInfo);
 	}
 
-	sort(m_vsZoneInfos.begin(), m_vsZoneInfos.end(), ZoneInfoCompare);
+	// priority 相同的是同级组，组内保留书写顺序（判不出先后时按它）
+	stable_sort(m_vsZoneInfos.begin(), m_vsZoneInfos.end(), ZoneInfoCompare);
 
 	ret = true;
 end:
