@@ -393,23 +393,21 @@ bool Rfc1035::GetBufferName(AutoBuffer &aBuffer, std::string &sName)
 		if (aBuffer.ReadUINT8(&cNextLen) != true)
 			goto end;
 
-		if ((cNextLen & 0xC0) == 0xC0)
-		{
-			if (aBuffer.ReadUINT8(&cNextLen) != true)
-				goto end;
+		// Question 区不接受压缩指针，高两位非 0（0x40/0x80/0xC0）均视为非法
+		if ((cNextLen & 0xC0) != 0)
 			goto end;
-		}
 
-		if(cNextLen == 0)
+		if (cNextLen == 0)
 			break;
 
 		sPartName.resize(cNextLen);
-		aBuffer.ReadBuffer((char*)sPartName.c_str(), cNextLen);
+		if (aBuffer.ReadBuffer(&sPartName[0], cNextLen) != true)
+			goto end;
 
 		sName += (sPartName + ".");
 	}
 
-	if(sName.size() > 0)
+	if (sName.size() > 0)
 		sName.resize(sName.size() - 1);
 
 	ret = true;
@@ -420,8 +418,6 @@ end:
 bool Rfc1035::SkipBufferName(AutoBuffer &aBuffer)
 {
 	bool ret = false;
-	std::string sName;
-	std::string sPartName;
 	unsigned char cNextLen = 0;
 
 	while (1)
@@ -437,11 +433,15 @@ bool Rfc1035::SkipBufferName(AutoBuffer &aBuffer)
 			goto end;
 		}
 
+		if ((cNextLen & 0xC0) != 0)
+			goto end;
+
 		if (cNextLen == 0)
 			break;
 
-		sPartName.resize(cNextLen);
-		aBuffer.ReadBuffer((char*)sPartName.c_str(), cNextLen);
+		if (aBuffer.GetSize() - aBuffer.m_szOffset < cNextLen)
+			goto end;
+		aBuffer.m_szOffset += cNextLen;
 	}
 
 	ret = true;
