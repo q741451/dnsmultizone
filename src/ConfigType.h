@@ -87,11 +87,7 @@ public:
 class ResolvConf
 {
 public:
-	ResolvConf() {
-		m_tResolvConfFileTime = 0;
-	}
 	std::string m_sResolvConfFile;
-	time_t m_tResolvConfFileTime;
 };
 
 class ZoneInfo

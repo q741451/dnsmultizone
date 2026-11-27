@@ -279,49 +279,45 @@ void Config::RefreshResolvConf()
 {
 	std::vector<std::shared_ptr<ZoneInfo>>::iterator iter;
 	std::shared_ptr<ZoneInfo> spZoneInfo;
-	struct stat statbuf;
 
 	for (iter = m_vsZoneInfos.begin(); iter != m_vsZoneInfos.end(); ++iter)
 	{
+		ZoneInfo ziNew;
+
 		spZoneInfo = (*iter);
 		if (spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.size() == 0)
 			continue;
 
-		// 需要检验
-		spZoneInfo->m_bIsDNSAddrOK = false;
+		ziNew.m_rcfResolvConf.m_sResolvConfFile = spZoneInfo->m_rcfResolvConf.m_sResolvConfFile;
+		ziNew.m_nDNSPort = spZoneInfo->m_nDNSPort;
 
-		if (stat(spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.c_str(), &statbuf) == -1)
+		// 只在启动和 inotify 命中时调用，直接重读内容而不靠秒级 mtime 跳过，
+		// 避免同秒连续写入丢失更新，或读失败后把全零地址误标为可用
+		if (ReloadResolvConf(ziNew) != true)
 		{
-			SLOG_Error("Stat ResolvConfFile Error! Name = %s, File = %s", (*iter)->m_sName.c_str(), spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.c_str());
+			SLOG_Error("Load ResolvConfFile Error! Name = %s, File = %s",
+				spZoneInfo->m_sName.c_str(), spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.c_str());
+			memset(&spZoneInfo->m_ssDNSAddr, 0, sizeof(spZoneInfo->m_ssDNSAddr));
+			spZoneInfo->m_bIsDNSAddrOK = false;
 			continue;
 		}
 
-		if (statbuf.st_mtime == spZoneInfo->m_rcfResolvConf.m_tResolvConfFileTime)
+		if (!spZoneInfo->m_bIsDNSAddrOK ||
+			memcmp(&spZoneInfo->m_ssDNSAddr, &ziNew.m_ssDNSAddr, sizeof(spZoneInfo->m_ssDNSAddr)) != 0)
 		{
+			spZoneInfo->m_ssDNSAddr = ziNew.m_ssDNSAddr;
 			spZoneInfo->m_bIsDNSAddrOK = true;
-			continue;
+			SLOG_Info("Reload resolv file %s -> %s",
+				spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.c_str(),
+				Util::AddrToString(spZoneInfo->m_ssDNSAddr).c_str());
 		}
-		
-		// 需要刷新
-		memset(&spZoneInfo->m_ssDNSAddr, 0, sizeof(spZoneInfo->m_ssDNSAddr));
-		SLOG_Info("Reload resolv file %s", spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.c_str());
-
-		spZoneInfo->m_rcfResolvConf.m_tResolvConfFileTime = statbuf.st_mtime;
-
-		if (ReloadResolvConf(*spZoneInfo) != true)
-		{
-			SLOG_Error("Load ResolvConfFile Error! Name = %s, File = %s", (*iter)->m_sName.c_str(), spZoneInfo->m_rcfResolvConf.m_sResolvConfFile.c_str());
-			continue;
-		}
-
-		spZoneInfo->m_bIsDNSAddrOK = true;
 	}
 }
 
 bool Config::ReloadResolvConf(ZoneInfo &ziZoneInfo)
 {
 	bool ret = false;
-	std::string sNameBuff;
+	char cLineBuf[1024];
 	FILE* f = NULL;
 	char* line = NULL;
 	int gotone = 0;
@@ -332,8 +328,7 @@ bool Config::ReloadResolvConf(ZoneInfo &ziZoneInfo)
 		goto end;
 	}
 
-	sNameBuff.resize(1024);
-	while ((line = fgets((char*)sNameBuff.c_str(), (int)sNameBuff.size(), f)))
+	while ((line = fgets(cLineBuf, sizeof(cLineBuf), f)))
 	{
 		char* token = strtok(line, " \t\n\r");
 
