@@ -5,7 +5,6 @@ class Rfc1035
 {
 public:
 	static const unsigned short DEF_TYPE_A     = 0x0001;
-	static const unsigned short DEF_TYPE_CNAME = 0x0005;
 	static const unsigned short DEF_TYPE_AAAA  = 0x001C;
 	static const unsigned short DEF_TYPE_SVCB  = 0x0040;
 	static const unsigned short DEF_TYPE_HTTPS = 0x0041;

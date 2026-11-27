@@ -68,8 +68,6 @@ bool Rfc1035::ParseResponseA(std::string &sBuffer, unsigned short *uID, unsigned
 
 			switch (uType)
 			{
-			case DEF_TYPE_CNAME: // CNAME
-				break;
 			case DEF_TYPE_A: // A
 				if (sData.size() == sizeof(unsigned int))
 				{
@@ -94,7 +92,8 @@ bool Rfc1035::ParseResponseA(std::string &sBuffer, unsigned short *uID, unsigned
 					goto end;
 				break;
 			default:
-				goto end;
+				// CNAME、DNAME、RRSIG 等不携带 IP 的辅助记录直接跳过
+				break;
 			}
 		}
 	}
