@@ -30,7 +30,8 @@ void ServerConnect::OnRecvData(std::string &sDNSData)
 	unsigned short uID = 0;
 	unsigned short uQType = 0;
 
-	Rfc1035::ParseRequestA(sDNSData, &uID, &uFlag, sName, &uQType);
+	if (Rfc1035::ParseRequestA(sDNSData, &uID, &uFlag, sName, &uQType) != true)
+		return;
 
 	if (m_ifInterface)
 		m_ifInterface->ServerNewWork(uID, uQType, sDNSData);

@@ -108,10 +108,11 @@ bool Config::LoadConfigJson()
 		cJSON *cjLocalIP = cJSON_GetObjectItemCaseSensitive(cjMonitor, "bindIP");
 		cJSON *cjLocalPort = cJSON_GetObjectItemCaseSensitive(cjMonitor, "serverPort");
 
-		if (!cJSON_IsString(cjLocalIP) || !cJSON_IsNumber(cjLocalPort))
+		if (!cJSON_IsString(cjLocalIP) || !cJSON_IsNumber(cjLocalPort) ||
+			cjLocalPort->valueint <= 0 || cjLocalPort->valueint > 65535)
 			goto end;
 
-		m_uServerPort = cjLocalPort->valueint;
+		m_uServerPort = (unsigned short)cjLocalPort->valueint;
 
 		// bindIP 填 v6 地址(含 ::)时监听 socket 走双栈，同时收 IPv4
 		memset(&m_ssBindAddress, 0, sizeof(m_ssBindAddress));
@@ -183,7 +184,12 @@ bool Config::LoadConfigJson()
 			spZoneInfo->m_bIsDNSAddrOK = true;
 		}
 
-		spZoneInfo->m_nDNSPort = cjDNSPort->valueint;
+		if (cjDNSPort->valueint <= 0 || cjDNSPort->valueint > 65535)
+		{
+			SLOG_Error("zone %s: invalid dnsPort %d", cjName->valuestring, cjDNSPort->valueint);
+			goto end;
+		}
+		spZoneInfo->m_nDNSPort = (unsigned short)cjDNSPort->valueint;
 		spZoneInfo->SetDNSPort(spZoneInfo->m_nDNSPort);
 
 		// 可选项，缺省为 false
@@ -239,6 +245,12 @@ bool Config::LoadConfigJson()
 		}
 
 		m_vsZoneInfos.push_back(spZoneInfo);
+	}
+
+	if (m_vsZoneInfos.empty())
+	{
+		SLOG_Error("No enabled zone in config");
+		goto end;
 	}
 
 	// priority 相同的是同级组，组内保留书写顺序（判不出先后时按它）

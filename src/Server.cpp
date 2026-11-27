@@ -5,13 +5,11 @@
 #define DEF_CLIENT_PKG_LEN 0x400
 #define DEF_READ_PER_EVENT 64		// 监听 socket 一次事件最多读几个包，余下的下一轮再读
 
-int gFdExitEvent = -1;
-int gFdEPollExit = -1;
+static volatile sig_atomic_t g_bStop = 0;
 
-static void SigEventInt(int)
+static void SigEventStop(int)
 {
-	if(gFdEPollExit != -1 && gFdExitEvent != -1)
-		modfd(gFdEPollExit, gFdExitEvent, EPOLLOUT);
+	g_bStop = 1;
 }
 
 // 监听 socket：SO_REUSEADDR 允许别的实例绑定同一端口（包只交给其中一个）。绑到 IPv6 地址时
@@ -186,7 +184,6 @@ int main(int argc, char *argv[])
 	std::shared_ptr<FileINotify> spFileINotify;
 	int fdEPoll = -1;
 	int fdListenServer = -1;
-	int fdExitEvent = -1;
 	unsigned long long llLastClean = 0;
 	unsigned long long llNow = 0;
 	ConnectionManager::ITEM_TYPE spSession;
@@ -206,7 +203,11 @@ int main(int argc, char *argv[])
 		goto end;
 	}
 
-	signal(SIGINT, SigEventInt);	 /* Ctrl+C */
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = SigEventStop;
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGTERM, &sa, NULL);
 
 	if ((fdEPoll = epoll_create(5)) == -1)
 	{
@@ -217,12 +218,6 @@ int main(int argc, char *argv[])
 	if (CreateSockServer(gConfig.m_ssBindAddress, gConfig.m_slBindAddressLen, &fdListenServer) != true)
 	{
 		SLOG_Error("CreateSockServer Server Fail");
-		goto end;
-	}
-
-	if ((fdExitEvent = socket(PF_INET, SOCK_DGRAM, 0)) == -1)
-	{
-		SLOG_Error("CreateEvent Exit Fail");
 		goto end;
 	}
 
@@ -260,19 +255,17 @@ int main(int argc, char *argv[])
 
 	SLOG_Info("Server start, listen %s", Util::AddrToString(gConfig.m_ssBindAddress).c_str());
 
-	gFdExitEvent = fdExitEvent;
-	gFdEPollExit = fdEPoll;
-	addfd(fdEPoll, gFdExitEvent, EPOLLIN, true);
-
 	gServer.m_fdListen = fdListenServer;
 	gServer.m_fdEPoll = fdEPoll;
 	addfd(fdEPoll, fdListenServer, EPOLLIN, false);
 
-	while (1)
+	while (!g_bStop)
 	{
 		int number = epoll_wait(fdEPoll, &eePollEvent[0], MAX_EVENT_NUMBER, DEF_CLEAN_INTERVAL);
-		if ((number < 0) && (errno != EINTR))
+		if (number < 0)
 		{
+			if (errno == EINTR)
+				continue;
 			SLOG_Error("EPoll failure");
 			goto end;
 		}
@@ -294,11 +287,6 @@ int main(int argc, char *argv[])
 					gServer.OnListenRead();
 				if (eePollEvent[i].events & EPOLLOUT)
 					gServer.OnListenWrite();
-			}
-			else if (fdEventSock == fdExitEvent)
-			{
-				SLOG_Info("fdExitEvent active");
-				goto end;
 			}
 			else if (spFileINotify->CheckInNotify(fdEventSock))
 			{
@@ -338,9 +326,6 @@ end:
 
 	if (fdListenServer != -1)
 		close(fdListenServer);
-
-	if (fdExitEvent != -1)
-		close(fdExitEvent);
 
 	if (spFileINotify && fdEPoll != -1)
 	{
