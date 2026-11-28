@@ -208,6 +208,7 @@ int main(int argc, char *argv[])
 	sa.sa_handler = SigEventStop;
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN);
 
 	if ((fdEPoll = epoll_create(5)) == -1)
 	{
@@ -301,12 +302,17 @@ int main(int argc, char *argv[])
 				SLOG_Error("unknown fd %d in epoll", fdEventSock);
 				removefd(fdEPoll, fdEventSock);
 			}
-			else if (eePollEvent[i].events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR))
-				spSession->Disconnect();
-			else if (eePollEvent[i].events & EPOLLIN)
-				spSession->Read();
-			else if (eePollEvent[i].events & EPOLLOUT)
-				spSession->Write();
+			else
+			{
+				// 参照 nginx：EPOLLERR/EPOLLHUP 不直接丢弃未读数据，补齐读写标志交由连接自行处理
+				unsigned int uEv = eePollEvent[i].events;
+				if (uEv & (EPOLLERR | EPOLLHUP))
+					uEv |= EPOLLIN | EPOLLOUT;
+				if (uEv & EPOLLIN)
+					spSession->Read();
+				if ((uEv & EPOLLOUT) && !spSession->IsDisconnected())
+					spSession->Write();
+			}
 		}
 
 		gServer.m_spWorkManager->CloseIdle();

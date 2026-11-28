@@ -37,11 +37,12 @@ bool DNSQureyWork::Init(const sockaddr_storage &addrClient, int fdEPoll)
 
 	for (iterZoneInfo = gConfig.m_vsZoneInfos.begin(), i = 0; iterZoneInfo != gConfig.m_vsZoneInfos.end(); ++iterZoneInfo, i++)
 	{
+		bool bConnecting = false;
 		spDNSConnect = std::make_shared<DNSConnect>();
-		if ((*iterZoneInfo)->m_bIsDNSAddrOK == false || (fd = ConnectToHost(*(*iterZoneInfo))) == -1)
+		if ((*iterZoneInfo)->m_bIsDNSAddrOK == false || (fd = ConnectToHost(*(*iterZoneInfo), &bConnecting)) == -1)
 		{
 			// 挂了让他挂
-			spDNSConnect->Init(-1, fdEPoll);
+			spDNSConnect->Init(-1, fdEPoll, (*iterZoneInfo)->m_bIsTCP, false);
 			if ((*iterZoneInfo)->m_bIsUpstreamDown == false)
 			{
 				(*iterZoneInfo)->m_bIsUpstreamDown = true;
@@ -51,7 +52,7 @@ bool DNSQureyWork::Init(const sockaddr_storage &addrClient, int fdEPoll)
 		}
 		else
 		{
-			spDNSConnect->Init(fd, fdEPoll);
+			spDNSConnect->Init(fd, fdEPoll, (*iterZoneInfo)->m_bIsTCP, bConnecting);
 			if (gServer.m_spConnectionManager->SaveItem(fd, spDNSConnect) != true)
 				goto end;
 			if ((*iterZoneInfo)->m_bIsUpstreamDown)
@@ -126,7 +127,8 @@ void DNSQureyWork::ServerNewWork(unsigned short nID, unsigned short uQType, std:
 			iterDNSQueryResultItem != spDNSQureyWorkItem->m_vsDNSQueryResultItems.end();
 			++iterDNSQueryResultItem, i++)
 		{
-			if ((*iterDNSQueryResultItem)->m_eState == DNSQueryResultItem::ENUM_STATE_WAIT)
+			if ((*iterDNSQueryResultItem)->m_eState == DNSQueryResultItem::ENUM_STATE_WAIT &&
+				!m_vsDNSConnects[i]->IsTCP())
 			{
 				if (m_vsDNSConnects[i]->SendDNSQueryBuffer(sDNSData) != true)
 					(*iterDNSQueryResultItem)->m_eState = DNSQueryResultItem::ENUM_STATE_ERROR;
@@ -329,13 +331,15 @@ void DNSQureyWork::Finish(unsigned short nID)
 		m_ifInterface->DNSQureyWorkClose(m_sKey);
 }
 
-int DNSQureyWork::ConnectToHost(ZoneInfo &ziZoneInfo)
+int DNSQureyWork::ConnectToHost(ZoneInfo &ziZoneInfo, bool *pbConnecting)
 {
 	bool ret = false;
 	int fd = -1;
 
+	*pbConnecting = false;
+
 	// 上游是什么族就建什么族的 socket
-	fd = socket(ziZoneInfo.m_ssDNSAddr.ss_family, SOCK_DGRAM, 0);
+	fd = socket(ziZoneInfo.m_ssDNSAddr.ss_family, ziZoneInfo.m_bIsTCP ? SOCK_STREAM : SOCK_DGRAM, 0);
 
 	if (fd == -1)
 		goto end;
@@ -351,8 +355,20 @@ int DNSQureyWork::ConnectToHost(ZoneInfo &ziZoneInfo)
 		}
 	}
 
+	if (ziZoneInfo.m_bIsTCP)
+	{
+		int iNoDelay = 1;
+		setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &iNoDelay, sizeof(iNoDelay));
+		setnonblocking(fd);
+	}
+
 	if (connect(fd, (struct sockaddr*)&ziZoneInfo.m_ssDNSAddr, ziZoneInfo.GetDNSAddrLen()) != 0)
-		goto end;
+	{
+		if (ziZoneInfo.m_bIsTCP && errno == EINPROGRESS)
+			*pbConnecting = true;
+		else
+			goto end;
+	}
 
 	ret = true;
 end:

@@ -183,6 +183,7 @@ bool Config::LoadConfigJson()
 		cJSON *cjDenyNX = cJSON_GetObjectItemCaseSensitive(cjZone, "denyNXDomain");
 		cJSON *cjDropIPv4 = cJSON_GetObjectItemCaseSensitive(cjZone, "dropIPv4");
 		cJSON *cjDropIPv6 = cJSON_GetObjectItemCaseSensitive(cjZone, "dropIPv6");
+		cJSON *cjProtocol = cJSON_GetObjectItemCaseSensitive(cjZone, "protocol");
 		cJSON *cjSoMark = cJSON_GetObjectItemCaseSensitive(cjZone, "soMark");
 		cJSON *cjIPs = cJSON_GetObjectItemCaseSensitive(cjZone, "ipList");
 		cJSON *cjIP = NULL;
@@ -234,6 +235,23 @@ bool Config::LoadConfigJson()
 			spZoneInfo->m_bIsDropIPv4 = cJSON_IsTrue(cjDropIPv4) ? true : false;
 		if (cJSON_IsBool(cjDropIPv6))
 			spZoneInfo->m_bIsDropIPv6 = cJSON_IsTrue(cjDropIPv6) ? true : false;
+		if (cjProtocol != NULL)
+		{
+			if (!cJSON_IsString(cjProtocol))
+			{
+				SLOG_Error("zone %s: invalid protocol", cjName->valuestring);
+				goto end;
+			}
+			if (strcmp(cjProtocol->valuestring, "tcp") == 0)
+				spZoneInfo->m_bIsTCP = true;
+			else if (strcmp(cjProtocol->valuestring, "udp") == 0)
+				spZoneInfo->m_bIsTCP = false;
+			else
+			{
+				SLOG_Error("zone %s: unknown protocol %s", cjName->valuestring, cjProtocol->valuestring);
+				goto end;
+			}
+		}
 		if (ParseSoMark(cjSoMark, &spZoneInfo->m_uSoMark) != true)
 		{
 			SLOG_Error("zone %s: invalid soMark", cjName->valuestring);

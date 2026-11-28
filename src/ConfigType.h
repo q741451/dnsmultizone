@@ -104,6 +104,7 @@ public:
 		m_bIsUpstreamDown = false;
 		m_bHasV4 = false;
 		m_bHasV6 = false;
+		m_bIsTCP = false;
 		m_uSoMark = 0;
 	}
 	std::string m_sName;
@@ -122,6 +123,7 @@ public:
 	bool m_bHasV6;
 	struct sockaddr_storage m_ssDNSAddr;	// 上游地址，v4/v6 都放这里
 	unsigned short m_nDNSPort;
+	bool m_bIsTCP;			// false: UDP（默认），true: TCP（RFC 1035 2B 长度头）
 	unsigned int m_uSoMark;		// 上游 socket SO_MARK，0 表示不打标
 	bool SetDNSAddrFromString(const char *cAddr);
 	void SetDNSPort(unsigned short nPort);
