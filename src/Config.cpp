@@ -89,6 +89,39 @@ static bool ZoneInfoCompare(const std::shared_ptr<ZoneInfo> &a, const std::share
 	return a->m_nPriority < b->m_nPriority;
 }
 
+static bool ParseSoMark(const cJSON *cjMark, unsigned int *puMark)
+{
+	if (cjMark == NULL)
+	{
+		*puMark = 0;
+		return true;
+	}
+	if (cJSON_IsNumber(cjMark))
+	{
+		double d = cjMark->valuedouble;
+		if (d < 0 || d > (double)UINT32_MAX || (double)(unsigned int)d != d)
+			return false;
+		*puMark = (unsigned int)d;
+		return true;
+	}
+	if (cJSON_IsString(cjMark))
+	{
+		const char *s = cjMark->valuestring;
+		char *pEnd = NULL;
+		unsigned long v = 0;
+
+		if (s[0] < '0' || s[0] > '9')
+			return false;
+		errno = 0;
+		v = strtoul(s, &pEnd, 0);
+		if (*pEnd != '\0' || errno == ERANGE || v > UINT32_MAX)
+			return false;
+		*puMark = (unsigned int)v;
+		return true;
+	}
+	return false;
+}
+
 bool Config::LoadConfigJson()
 {
 	bool ret = false;
@@ -150,6 +183,7 @@ bool Config::LoadConfigJson()
 		cJSON *cjDenyNX = cJSON_GetObjectItemCaseSensitive(cjZone, "denyNXDomain");
 		cJSON *cjDropIPv4 = cJSON_GetObjectItemCaseSensitive(cjZone, "dropIPv4");
 		cJSON *cjDropIPv6 = cJSON_GetObjectItemCaseSensitive(cjZone, "dropIPv6");
+		cJSON *cjSoMark = cJSON_GetObjectItemCaseSensitive(cjZone, "soMark");
 		cJSON *cjIPs = cJSON_GetObjectItemCaseSensitive(cjZone, "ipList");
 		cJSON *cjIP = NULL;
 
@@ -200,6 +234,11 @@ bool Config::LoadConfigJson()
 			spZoneInfo->m_bIsDropIPv4 = cJSON_IsTrue(cjDropIPv4) ? true : false;
 		if (cJSON_IsBool(cjDropIPv6))
 			spZoneInfo->m_bIsDropIPv6 = cJSON_IsTrue(cjDropIPv6) ? true : false;
+		if (ParseSoMark(cjSoMark, &spZoneInfo->m_uSoMark) != true)
+		{
+			SLOG_Error("zone %s: invalid soMark", cjName->valuestring);
+			goto end;
+		}
 		
 		cJSON_ArrayForEach(cjIP, cjIPs)
 		{

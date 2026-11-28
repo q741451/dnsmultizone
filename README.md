@@ -49,6 +49,7 @@ See [`config/DNSMZConfig.json.example`](config/DNSMZConfig.json.example). Field 
   - Only an answer judged not to belong to the zone lets the query move on. A zone whose upstream fails (unavailable, send error, ICMP error, an answer that cannot be parsed) holds the zones after it, as a lost answer does; only a match of a same-level zone still wins. When every zone's answer is judged not to belong, the first zone's answer is returned (the first zone is always asked)
   - `denyNXDomain`: optional, default `false`. Set it only for an upstream that blocks domains by answering `NXDOMAIN`, so that answer falls through to the next zone instead of being returned as-is
   - `dropIPv4` / `dropIPv6`: optional, default `false`, for a zone whose exit lacks that family. When this zone's answer wins: A / AAAA answers come back empty, SVCB / HTTPS lose only `ipv4hint` / `ipv6hint` (ALPN stays)
+  - `soMark`: optional, default `0` (disabled). Sets `SO_MARK` on the upstream socket before `connect()` (accepts an integer or `"0x..."` hex string), so firewall / policy routing can steer this zone's upstream queries to a specific exit
 
 ### Cross-compiling / static multi-arch binaries
 
@@ -148,6 +149,7 @@ make
   - 只有判定不属于本 Zone 的应答才让位。上游出错（不可用、发送失败、ICMP 报错、应答解析不了）的 Zone 和应答没回来一样挡住后面的 Zone，只有同级 Zone 的命中仍可胜出。所有 Zone 的应答都判定不属于自己时，返回第一个 Zone 的应答（第一个 Zone 总会查询）
   - `denyNXDomain`：可选，默认 `false`。仅在上游用 `NXDOMAIN` 屏蔽域名时开启，使该应答顺延到下一个 Zone，而不是如实返回
   - `dropIPv4` / `dropIPv6`：可选，默认 `false`，用于出口缺这一族的 Zone。本 Zone 的应答胜出时：A / AAAA 应答清空，SVCB / HTTPS 只去掉 `ipv4hint` / `ipv6hint`（ALPN 保留）
+  - `soMark`：可选，默认 `0`（不打标）。在 `connect()` 前为该 Zone 的上游 socket 设置 `SO_MARK`（支持整数或 `"0x..."` 十六进制字符串），便于防火墙/策略路由将本 Zone 上游查询导向指定出口
 
 ### 交叉编译 / 多架构静态可执行文件
 

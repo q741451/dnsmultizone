@@ -104,6 +104,7 @@ public:
 		m_bIsUpstreamDown = false;
 		m_bHasV4 = false;
 		m_bHasV6 = false;
+		m_uSoMark = 0;
 	}
 	std::string m_sName;
 	unsigned int m_nPriority;
@@ -121,6 +122,7 @@ public:
 	bool m_bHasV6;
 	struct sockaddr_storage m_ssDNSAddr;	// 上游地址，v4/v6 都放这里
 	unsigned short m_nDNSPort;
+	unsigned int m_uSoMark;		// 上游 socket SO_MARK，0 表示不打标
 	bool SetDNSAddrFromString(const char *cAddr);
 	void SetDNSPort(unsigned short nPort);
 	socklen_t GetDNSAddrLen() const;

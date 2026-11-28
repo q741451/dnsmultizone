@@ -340,6 +340,17 @@ int DNSQureyWork::ConnectToHost(ZoneInfo &ziZoneInfo)
 	if (fd == -1)
 		goto end;
 
+	if (ziZoneInfo.m_uSoMark != 0)
+	{
+		unsigned int uMark = ziZoneInfo.m_uSoMark;
+		if (setsockopt(fd, SOL_SOCKET, SO_MARK, &uMark, sizeof(uMark)) != 0)
+		{
+			SLOG_Error("zone %s: setsockopt SO_MARK 0x%x failed, errno = %d",
+				ziZoneInfo.m_sName.c_str(), uMark, errno);
+			goto end;
+		}
+	}
+
 	if (connect(fd, (struct sockaddr*)&ziZoneInfo.m_ssDNSAddr, ziZoneInfo.GetDNSAddrLen()) != 0)
 		goto end;
 
