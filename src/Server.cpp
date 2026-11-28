@@ -118,6 +118,11 @@ void Server::OnListenRead()
 			break;
 		sBuffer.resize(iLen);
 
+		unsigned short uID = 0, uFlag = 0, uQType = 0;
+		std::string sName;
+		if (Rfc1035::ParseRequestA(sBuffer, &uID, &uFlag, sName, &uQType) != true)
+			continue;
+
 		sKey = Util::AddrToString(addrClient);
 		if (m_spWorkManager->GetItem(sKey, spDNSQureyWork) != true)
 		{
@@ -131,7 +136,7 @@ void Server::OnListenRead()
 		}
 
 		spDNSQureyWork->m_spServerConnect->SetLocalAddr(GetLocalAddr(mhMsg, addrClient, &piLocal) ? &piLocal : NULL);
-		spDNSQureyWork->m_spServerConnect->OnRecvData(sBuffer);
+		spDNSQureyWork->m_spServerConnect->OnRecvData(uID, uQType, sBuffer);
 	}
 }
 

@@ -30,7 +30,7 @@ public:
 
 	// 查询发到的本机地址（IPv6），应答从它发出
 	void SetLocalAddr(const in6_pktinfo *pLocal);
-	void OnRecvData(std::string &sDNSData);
+	void OnRecvData(unsigned short uID, unsigned short uQType, std::string &sDNSData);
 	bool SendDNSResultBuffer(std::string &sBuffer);
 
 private:

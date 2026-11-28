@@ -34,10 +34,12 @@ public:
 	std::vector<std::shared_ptr<DNSConnect>>					m_vsDNSConnects;
 private:
 	InterfaceDNSQureyWork	*m_ifInterface;
+	int						m_fdEPoll;
 
 	std::string								m_sKey;
 	std::map<unsigned short, std::shared_ptr<DNSQureyWorkItem>>	m_mwDNSQureyWorkItems;
 
+	bool EnsureConnect(unsigned int nIndex);
 	int ConnectToHost(ZoneInfo &ziZoneInfo, bool *pbConnecting);
 	void Finish(unsigned short nID);
 	void SendResult(unsigned int nIndex, unsigned short uQType, std::string &sDNSData);

@@ -163,6 +163,7 @@ void DNSConnect::Write()
 		socklen_t len = sizeof(err);
 		if (getsockopt(m_fdSock, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0)
 		{
+			SLOG_Debug("fd %d tcp connect failed, errno = %d", m_fdSock, err);
 			Disconnect();
 			return;
 		}

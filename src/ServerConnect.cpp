@@ -23,16 +23,8 @@ void ServerConnect::SetLocalAddr(const in6_pktinfo *pLocal)
 		m_raReply.piLocal = *pLocal;
 }
 
-void ServerConnect::OnRecvData(std::string &sDNSData)
+void ServerConnect::OnRecvData(unsigned short uID, unsigned short uQType, std::string &sDNSData)
 {
-	unsigned short uFlag = 0;
-	std::string sName;
-	unsigned short uID = 0;
-	unsigned short uQType = 0;
-
-	if (Rfc1035::ParseRequestA(sDNSData, &uID, &uFlag, sName, &uQType) != true)
-		return;
-
 	if (m_ifInterface)
 		m_ifInterface->ServerNewWork(uID, uQType, sDNSData);
 }

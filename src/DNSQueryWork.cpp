@@ -2,6 +2,8 @@
 
 DNSQureyWork::DNSQureyWork()
 {
+	m_ifInterface = NULL;
+	m_fdEPoll = -1;
 	m_spServerConnect = std::make_shared<ServerConnect>();
 	m_spServerConnect->SetInterface(this);
 	Clear();
@@ -24,54 +26,65 @@ void DNSQureyWork::SetInterface(InterfaceDNSQureyWork *ifInterface)
 
 bool DNSQureyWork::Init(const sockaddr_storage &addrClient, int fdEPoll)
 {
-	bool ret = false;
-	int fd = -1;
-	int i = 0;
-	std::vector<std::shared_ptr<ZoneInfo>>::iterator iterZoneInfo;
-	std::shared_ptr<DNSConnect> spDNSConnect;
+	unsigned int i = 0;
 
+	m_fdEPoll = fdEPoll;
 	m_sKey = Util::AddrToString(addrClient);
 	m_spServerConnect->Init(addrClient);
 
 	SLOG_Debug("ADD client %s", m_sKey.c_str());
 
-	for (iterZoneInfo = gConfig.m_vsZoneInfos.begin(), i = 0; iterZoneInfo != gConfig.m_vsZoneInfos.end(); ++iterZoneInfo, i++)
+	// 只建各 zone 壳子（fd = -1），真正参与查询时再由 EnsureConnect 建连；
+	// 销毁仍全部集中在 Exit()
+	for (i = 0; i < gConfig.m_vsZoneInfos.size(); i++)
 	{
-		bool bConnecting = false;
-		spDNSConnect = std::make_shared<DNSConnect>();
-		if ((*iterZoneInfo)->m_bIsDNSAddrOK == false || (fd = ConnectToHost(*(*iterZoneInfo), &bConnecting)) == -1)
-		{
-			// 挂了让他挂
-			spDNSConnect->Init(-1, fdEPoll, (*iterZoneInfo)->m_bIsTCP, false);
-			if ((*iterZoneInfo)->m_bIsUpstreamDown == false)
-			{
-				(*iterZoneInfo)->m_bIsUpstreamDown = true;
-				SLOG_Warn("zone %s: upstream %s unavailable", (*iterZoneInfo)->m_sName.c_str(),
-					(*iterZoneInfo)->m_bIsDNSAddrOK ? Util::AddrToString((*iterZoneInfo)->m_ssDNSAddr).c_str() : "-");
-			}
-		}
-		else
-		{
-			spDNSConnect->Init(fd, fdEPoll, (*iterZoneInfo)->m_bIsTCP, bConnecting);
-			if (gServer.m_spConnectionManager->SaveItem(fd, spDNSConnect) != true)
-				goto end;
-			if ((*iterZoneInfo)->m_bIsUpstreamDown)
-			{
-				(*iterZoneInfo)->m_bIsUpstreamDown = false;
-				SLOG_Info("zone %s: upstream %s available", (*iterZoneInfo)->m_sName.c_str(),
-					Util::AddrToString((*iterZoneInfo)->m_ssDNSAddr).c_str());
-			}
-			SLOG_Debug("ADD child fd %d zone %s upstream %s", fd, (*iterZoneInfo)->m_sName.c_str(),
-				Util::AddrToString((*iterZoneInfo)->m_ssDNSAddr).c_str());
-		}
+		std::shared_ptr<DNSConnect> spDNSConnect = std::make_shared<DNSConnect>();
+		spDNSConnect->Init(-1, m_fdEPoll, gConfig.m_vsZoneInfos[i]->m_bIsTCP, false);
 		spDNSConnect->m_nIndex = i;
 		spDNSConnect->SetInterface(this);
 		m_vsDNSConnects.push_back(spDNSConnect);
 	}
 
-	ret = true;
-end:
-	return ret;
+	return true;
+}
+
+bool DNSQureyWork::EnsureConnect(unsigned int nIndex)
+{
+	std::shared_ptr<DNSConnect> &spDNSConnect = m_vsDNSConnects[nIndex];
+	std::shared_ptr<ZoneInfo> &spZoneInfo = gConfig.m_vsZoneInfos[nIndex];
+	bool bConnecting = false;
+	int fd = -1;
+
+	if (spDNSConnect->GetSockFd() != -1)
+		return !spDNSConnect->IsDisconnected();
+
+	if (spZoneInfo->m_bIsDNSAddrOK == false || (fd = ConnectToHost(*spZoneInfo, &bConnecting)) == -1)
+	{
+		if (spZoneInfo->m_bIsUpstreamDown == false)
+		{
+			spZoneInfo->m_bIsUpstreamDown = true;
+			SLOG_Warn("zone %s: upstream %s unavailable", spZoneInfo->m_sName.c_str(),
+				spZoneInfo->m_bIsDNSAddrOK ? Util::AddrToString(spZoneInfo->m_ssDNSAddr).c_str() : "-");
+		}
+		return false;
+	}
+
+	spDNSConnect->Init(fd, m_fdEPoll, spZoneInfo->m_bIsTCP, bConnecting);
+	if (gServer.m_spConnectionManager->SaveItem(fd, spDNSConnect) != true)
+	{
+		spDNSConnect->Exit();
+		return false;
+	}
+
+	if (spZoneInfo->m_bIsUpstreamDown)
+	{
+		spZoneInfo->m_bIsUpstreamDown = false;
+		SLOG_Info("zone %s: upstream %s available", spZoneInfo->m_sName.c_str(),
+			Util::AddrToString(spZoneInfo->m_ssDNSAddr).c_str());
+	}
+	SLOG_Debug("ADD child fd %d zone %s upstream %s", fd, spZoneInfo->m_sName.c_str(),
+		Util::AddrToString(spZoneInfo->m_ssDNSAddr).c_str());
+	return true;
 }
 
 void DNSQureyWork::Exit()
@@ -151,7 +164,7 @@ void DNSQureyWork::ServerNewWork(unsigned short nID, unsigned short uQType, std:
 			spDNSQureyWorkItem->m_vsDNSQueryResultItems.push_back(spDNSQueryResultItem);
 			if (i != 0 && !ZoneTakesPart(*gConfig.m_vsZoneInfos[i], uQType))
 				spDNSQueryResultItem->m_eState = DNSQueryResultItem::ENUM_STATE_NOT_MATCH;
-			else if ((*iterDNSConnect)->SendDNSQueryBuffer(sDNSData) != true)
+			else if (!EnsureConnect(i) || (*iterDNSConnect)->SendDNSQueryBuffer(sDNSData) != true)
 				spDNSQueryResultItem->m_eState = DNSQueryResultItem::ENUM_STATE_ERROR;
 		}
 		m_mwDNSQureyWorkItems[nID] = spDNSQureyWorkItem;
